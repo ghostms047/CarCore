@@ -33,6 +33,19 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        // Promote the (possibly autostarted) local server to a foreground
+        // service now that an activity is in the foreground. Doing this from
+        // Application.onCreate can throw ForegroundServiceStartNotAllowedException
+        // on Android 12+ and crash the launcher.
+        try {
+            CarCoreRuntime.get(this).promoteServerService()
+        } catch (e: Exception) {
+            com.carcore.core.EventLog.add("Promote failed: ${e.javaClass.simpleName}: ${e.message}")
+        }
+    }
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) goImmersive()

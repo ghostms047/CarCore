@@ -129,6 +129,60 @@ NEXT AGENT (priority order):
    configurable button remapping (CommandId -> handler map), weather provider,
    performance profiling on weak hardware, lint cleanup (unused imports exist).
 
+CRITICAL: Real Android 13 startup crash confirmed.
+
+CURRENT CRITICAL ISSUE:
+Real Android 13 device crashes immediately on app launch (normal launch and when
+selected as default Home). Packaging/CI validation passes, so this is a runtime
+startup defect, not an install/parse defect.
+
+SUSPECTED ROOT CAUSE (not yet verified by an on-device stack trace):
+CarCoreApp.onCreate() called CarCoreRuntime.init(), which (when serverAutostart
+was true) called startServer() -> CarCoreServerService.start() ->
+Context.startForegroundService(). On Android 12+ (API 31+) starting a foreground
+service while no activity is in the foreground can throw
+ForegroundServiceStartNotAllowedException. Because this ran during
+Application.onCreate (before MainActivity existed), the launcher crashed on
+launch and as Home. Crash logging (CrashLogger) now writes the full stack trace
+and exception class to app-private external files (carcore_crash.log) before
+delegating to the default handler, so the next on-device run will confirm this.
+
+FIX APPLIED (startup architecture, features preserved):
+- CrashLogger.kt: uncaught-exception handler writing full stack trace to
+  getExternalFilesDir (readable via `adb pull .../carcore_crash.log`), delegates
+  to the previous handler so crashes are not hidden.
+- CarCoreApp: install CrashLogger; wrap CarCoreRuntime.init in try/catch that
+  logs then rethrows.
+- CarCoreRuntime.init: bind the server socket only during process start; do NOT
+  promote the foreground service from Application.onCreate. Added
+  promoteServerService() for foreground promotion.
+- CarCoreRuntime.startServer: wrapped CarCoreServerService.start in try/catch.
+- MainActivity.onStart: promote the already-running server to a foreground
+  service now that an activity is in the foreground (Android 12+ FGS rules).
+- CarCoreServerService: use 3-arg startForeground with
+  FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE on API 34; wrap startForeground in
+  try/catch; stopSelf on failure instead of crashing.
+- CarCoreRuntime.startServer autostart wrapped against exceptions.
+
+TESTED (this environment, no device/emulator available for runtime):
+- Unit tests: 48/48 passing.
+- Lint: 0 errors.
+- Debug build: OK.
+- Release build: OK (unsigned).
+- Crash logger + deferred foreground service promotion compiled and linked.
+
+NOT VERIFIED ON HARDWARE:
+- The actual Android 13 stack trace has not been captured yet. The suspected
+  ForegroundServiceStartNotAllowedException is an inference from platform
+  behaviour, not a confirmed trace. User must install the new APK, reproduce,
+  and (if it still crashes) run:
+    adb logcat -d -v threadtime | grep -E "FATAL EXCEPTION|AndroidRuntime|com.carcore|Caused by:"
+  and pull the crash file:
+    adb pull /sdcard/Android/data/com.carcore/files/carcore_crash.log
+  then report the exception class + first application frame.
+- Emulator could not be run in this environment (no root to install missing
+  libX11.so.6 and no system-level privileges); only static analysis + JVM tests.
+
 CURRENT ISSUE:
 Android 13 hardware installation of the downloaded debug APK failed with:
 "There was a problem parsing the package."

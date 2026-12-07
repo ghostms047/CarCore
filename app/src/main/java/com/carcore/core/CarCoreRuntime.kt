@@ -48,7 +48,11 @@ class CarCoreRuntime private constructor(val context: Context) {
         val started = server.start(prefs.serverPort)
         if (started) {
             EventLog.add("Server listening on ${server.status.value.port}")
-            CarCoreServerService.start(context)
+            try {
+                CarCoreServerService.start(context)
+            } catch (e: Exception) {
+                EventLog.add("Foreground service start failed: ${e.javaClass.simpleName}: ${e.message}")
+            }
         } else {
             EventLog.add("Server failed to start on port ${prefs.serverPort}")
         }
@@ -67,6 +71,20 @@ class CarCoreRuntime private constructor(val context: Context) {
         return startServer()
     }
 
+    /**
+     * Promotes the already-running server to a foreground service. Safe to call
+     * only while an activity is in the foreground (Android 12+ FGS rules).
+     */
+    fun promoteServerService() {
+        if (server.status.value.running) {
+            try {
+                CarCoreServerService.start(context)
+            } catch (e: Exception) {
+                EventLog.add("Foreground service promotion failed: ${e.javaClass.simpleName}: ${e.message}")
+            }
+        }
+    }
+
     fun versionName(): String = BuildConfig.VERSION_NAME
 
     companion object {
@@ -77,7 +95,22 @@ class CarCoreRuntime private constructor(val context: Context) {
             instance ?: CarCoreRuntime(context.applicationContext).also {
                 instance = it
                 if (it.prefs.serverAutostart) {
-                    it.startServer()
+                    // Bind the socket during process start, but do NOT promote the
+                    // foreground service here: Application.onCreate runs before any
+                    // activity is visible, so starting a foreground service at this
+                    // point can throw ForegroundServiceStartNotAllowedException on
+                    // Android 12+ and kill the launcher. Promotion happens from
+                    // MainActivity once the app is in the foreground.
+                    try {
+                        val started = it.server.start(it.prefs.serverPort)
+                        if (started) {
+                            EventLog.add("Server listening on ${it.server.status.value.port}")
+                        } else {
+                            EventLog.add("Server failed to start on port ${it.prefs.serverPort}")
+                        }
+                    } catch (e: Exception) {
+                        EventLog.add("Server autostart failed: ${e.javaClass.simpleName}: ${e.message}")
+                    }
                 }
             }
         }
