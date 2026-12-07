@@ -1,0 +1,465 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0B0E13">
+<meta name="mobile-web-app-capable" content="yes">
+<title>CarCore Remote</title>
+<style>
+:root{
+  --bg:#0B0E13; --bg2:#14181F; --surface:#171C24; --surface2:#20262F;
+  --border:#2C333D; --accent:#4FA3FF; --text:#F2F5F8; --muted:#9AA5B1; --warn:#FFB020;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overscroll-behavior:none}
+body{display:flex;flex-direction:column;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+header{display:flex;align-items:center;gap:10px;padding:14px 18px;border-bottom:1px solid var(--border);background:var(--surface)}
+header .brand{font-weight:700;letter-spacing:.6px}
+header .unit{color:var(--muted);font-size:13px;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--warn)}
+.dot.on{background:#43D17A}
+.dot.off{background:#FF5449}
+button{font:inherit;color:var(--text);background:var(--surface2);border:1px solid var(--border);
+  border-radius:14px;padding:14px 16px;min-height:48px;cursor:pointer}
+button:active{background:#2b3340}
+button.primary{background:var(--accent);color:#06131F;border-color:var(--accent);font-weight:600}
+button.wide{width:100%}
+.hidden{display:none !important}
+main{flex:1;overflow:auto;padding:16px}
+h2{font-size:13px;text-transform:uppercase;letter-spacing:1.4px;color:var(--muted);margin:6px 0 12px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:18px;padding:16px;margin-bottom:14px}
+input{font:inherit;width:100%;background:var(--bg2);color:var(--text);border:1px solid var(--border);
+  border-radius:12px;padding:14px;font-size:16px}
+label{display:block;font-size:12px;color:var(--muted);margin:10px 0 6px}
+#code{letter-spacing:8px;font-size:26px;text-align:center;font-variant-numeric:tabular-nums}
+.tabs{display:flex;gap:8px;padding:12px 16px 0}
+.tabs button{flex:1;border-radius:12px;padding:12px 6px;font-size:13px;background:var(--surface);border-color:var(--border)}
+.tabs button.active{background:var(--accent);color:#06131F;border-color:var(--accent);font-weight:600}
+#pad{height:min(52vh,360px);border-radius:20px;background:linear-gradient(160deg,#1b222c,#121821);
+  border:1px solid var(--border);position:relative;display:flex;align-items:center;justify-content:center;
+  touch-action:none;user-select:none;margin-bottom:12px}
+#pad .hint{color:#5c6672;font-size:13px;text-align:center;line-height:1.5;padding:20px}
+.row{display:flex;gap:10px;margin-bottom:10px}
+.row>*{flex:1}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:9px}
+.grid button{padding:12px 4px;min-height:56px;font-size:15px;border-radius:12px;line-height:1.2}
+.grid button .g{display:block;font-size:18px;margin-bottom:4px}
+.grid button .l{font-size:10px;color:var(--muted)}
+.grid button.scope-system{border-color:#3a2f16}
+.grid button:active{background:var(--accent);color:#06131F}
+.grid button:active .l{color:#06131F}
+.keys{display:grid;grid-template-columns:repeat(4,1fr);gap:9px}
+.keys button{min-height:52px}
+.mods{display:flex;gap:8px;margin:10px 0}
+.mods button{flex:1;min-height:44px;font-size:13px}
+.mods button.on{background:var(--accent);color:#06131F;border-color:var(--accent)}
+#toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#0e1218;border:1px solid var(--border);
+  padding:10px 16px;border-radius:12px;font-size:13px;max-width:90vw;text-align:center;opacity:0;transition:opacity .18s;pointer-events:none}
+#toast.show{opacity:1}
+.err{color:#FF7B72;font-size:13px;margin-top:10px;min-height:18px}
+.muted{color:var(--muted);font-size:12px;line-height:1.5}
+</style>
+</head>
+<body>
+<header>
+  <span class="brand">CARCORE</span>
+  <span class="unit" id="unitLabel">local remote</span>
+  <span class="dot" id="connDot"></span>
+  <button id="disconnectBtn" class="hidden" style="min-height:36px;padding:8px 12px;font-size:12px">Disconnect</button>
+</header>
+
+<section id="pairScreen" class="hidden" style="flex:1;display:flex;align-items:center;justify-content:center">
+  <div class="card" style="max-width:420px;width:100%;margin:20px">
+    <h2 style="margin-top:0">Pair with head unit</h2>
+    <label for="code">Pairing code shown on the CarCore display</label>
+    <input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="••••••">
+    <label for="deviceName">This phone</label>
+    <input id="deviceName" maxlength="32" placeholder="Mahan's Phone">
+    <div class="err" id="pairError"></div>
+    <button class="primary wide" id="pairBtn" style="margin-top:6px">Pair</button>
+    <p class="muted" style="margin-bottom:0">The code is generated on the head unit under Remote → Pair a phone. Pairing stays on your local network.</p>
+  </div>
+</section>
+
+<section id="remoteScreen" class="hidden" style="flex:1;display:flex;flex-direction:column;min-height:0">
+  <nav class="tabs">
+    <button data-tab="pad" class="active">Touchpad</button>
+    <button data-tab="keys">Keyboard</button>
+    <button data-tab="tv">TV Remote</button>
+  </nav>
+  <main>
+    <div id="tab-pad">
+      <div id="pad"><span class="hint">Drag to move · Tap to click<br>Long press for right click<br>Two fingers to scroll</span></div>
+      <div class="row">
+        <button id="btnLeft">Left click</button>
+        <button id="btnRight">Right click</button>
+      </div>
+      <div class="row">
+        <button id="btnDouble">Double click</button>
+        <button id="btnDrag">Drag: off</button>
+      </div>
+    </div>
+
+    <div id="tab-keys" class="hidden">
+      <div class="card">
+        <h2 style="margin-top:0">Type on the head unit</h2>
+        <input id="typeField" placeholder="Type here…" autocapitalize="off" autocomplete="off" spellcheck="false">
+        <p class="muted">Text is sent to the focused field on the CarCore display. Requires CarCore Keyboard selected on the unit.</p>
+        <div class="mods" id="mods">
+          <button data-mod="SHIFT">Shift</button>
+          <button data-mod="CTRL">Ctrl</button>
+          <button data-mod="ALT">Alt</button>
+        </div>
+        <div class="keys" id="keyGrid">
+          <button data-key="ENTER">Enter</button>
+          <button data-key="TAB">Tab</button>
+          <button data-key="ESCAPE">Esc</button>
+          <button data-key="BACKSPACE">⌫</button>
+          <button data-key="ARROW_UP">↑</button>
+          <button data-key="ARROW_DOWN">↓</button>
+          <button data-key="ARROW_LEFT">←</button>
+          <button data-key="ARROW_RIGHT">→</button>
+          <button data-key="HOME">Home</button>
+          <button data-key="END">End</button>
+          <button data-key="PAGE_UP">PgUp</button>
+          <button data-key="PAGE_DOWN">PgDn</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="tab-tv" class="hidden">
+      <h2 id="tvTitle">TV remote</h2>
+      <div class="grid" id="tvGrid"></div>
+      <p class="muted" id="tvNote"></p>
+    </div>
+  </main>
+</section>
+
+<div id="toast"></div>
+
+<script>
+(function(){
+  "use strict";
+  const el = id => document.getElementById(id);
+  const state = {
+    token: localStorage.getItem("carcore.token") || "",
+    deviceId: localStorage.getItem("carcore.deviceId") || "",
+    deviceName: localStorage.getItem("carcore.deviceName") || "",
+    ws: null, ready: false, retry: 0, reconnectTimer: null,
+    mods: new Set(), dragMode: false, buttons: [], permissions: []
+  };
+
+  function toast(message){
+    const node = el("toast");
+    node.textContent = message;
+    node.classList.add("show");
+    clearTimeout(node._t);
+    node._t = setTimeout(() => node.classList.remove("show"), 2600);
+  }
+
+  function setConnected(ok){
+    const dot = el("connDot");
+    dot.className = "dot " + (ok ? "on" : "off");
+  }
+
+  function showPairing(){
+    el("pairScreen").classList.remove("hidden");
+    el("remoteScreen").classList.add("hidden");
+    el("disconnectBtn").classList.add("hidden");
+    setConnected(false);
+  }
+
+  function showRemote(){
+    el("pairScreen").classList.add("hidden");
+    el("remoteScreen").classList.remove("hidden");
+    el("disconnectBtn").classList.remove("hidden");
+  }
+
+  // --- HTTP pairing -------------------------------------------------------
+  async function doPair(){
+    const code = el("code").value.trim();
+    const name = el("deviceName").value.trim() || "Phone";
+    el("pairError").textContent = "";
+    if(!/^\d{6}$/.test(code)){ el("pairError").textContent = "Enter the 6 digit code from the head unit."; return; }
+    el("pairBtn").disabled = true;
+    try{
+      const res = await fetch("/api/pair", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({code, deviceName: name, deviceId: state.deviceId})
+      });
+      const data = await res.json().catch(() => ({}));
+      if(!res.ok){ el("pairError").textContent = data.message || "Pairing rejected"; return; }
+      state.token = data.token;
+      state.deviceId = data.deviceId;
+      localStorage.setItem("carcore.token", data.token);
+      localStorage.setItem("carcore.deviceId", data.deviceId);
+      localStorage.setItem("carcore.deviceName", name);
+      el("code").value = "";
+      connect();
+    }catch(e){
+      el("pairError").textContent = "Could not reach CarCore. Check you are on the same Wi-Fi.";
+    }finally{
+      el("pairBtn").disabled = false;
+    }
+  }
+
+  // --- WebSocket ----------------------------------------------------------
+  function connect(){
+    if(!state.token){ showPairing(); return; }
+    clearTimeout(state.reconnectTimer);
+    const proto = location.protocol === "https:" ? "wss" : "ws";
+    let ws;
+    try { ws = new WebSocket(proto + "://" + location.host + "/ws"); }
+    catch(e){ scheduleReconnect(); return; }
+    state.ws = ws;
+    setConnected(false);
+
+    ws.onopen = () => {
+      state.retry = 0;
+      ws.send(JSON.stringify({type:"hello", token: state.token, deviceId: state.deviceId}));
+    };
+
+    ws.onmessage = event => {
+      let msg;
+      try{ msg = JSON.parse(event.data); }catch(e){ return; }
+      if(msg.type === "ready"){
+        state.ready = true;
+        state.permissions = msg.permissions || [];
+        el("unitLabel").textContent = msg.unitName + " · " + (msg.deviceName || "phone");
+        showRemote();
+        setConnected(true);
+        loadButtons();
+        toast("Connected to " + msg.unitName);
+      } else if(msg.type === "paired"){
+        state.token = msg.token;
+        localStorage.setItem("carcore.token", msg.token);
+        connect();
+      } else if(msg.type === "result"){
+        const suffix = msg.message ? " — " + msg.message : "";
+        if(msg.status !== "ok") toast(msg.command + ": " + msg.status + suffix);
+      } else if(msg.type === "error"){
+        toast(msg.message || "Error");
+        if(msg.code === "unauthorized"){
+          localStorage.removeItem("carcore.token");
+          state.token = "";
+          showPairing();
+        }
+      }
+    };
+
+    ws.onclose = event => {
+      state.ready = false;
+      setConnected(false);
+      if(event.code === 4001 || event.code === 4003){
+        localStorage.removeItem("carcore.token");
+        state.token = "";
+        showPairing();
+        toast("Session ended, pair again");
+        return;
+      }
+      scheduleReconnect();
+    };
+    ws.onerror = () => {};
+  }
+
+  function scheduleReconnect(){
+    if(!state.token) return;
+    state.retry = Math.min(state.retry + 1, 6);
+    const delay = Math.min(1000 * Math.pow(1.6, state.retry), 10000);
+    clearTimeout(state.reconnectTimer);
+    state.reconnectTimer = setTimeout(connect, delay);
+  }
+
+  function send(payload){
+    if(state.ws && state.ws.readyState === WebSocket.OPEN){
+      state.ws.send(JSON.stringify(payload));
+      return true;
+    }
+    toast("Not connected");
+    return false;
+  }
+
+  function sendCommand(command){
+    return send({type:"command", id: Date.now() + "-" + command, command});
+  }
+
+  // --- TV remote buttons --------------------------------------------------
+  async function loadButtons(){
+    if(state.buttons.length) { renderButtons(); return; }
+    try{
+      const res = await fetch("/api/remote-buttons");
+      const data = await res.json();
+      state.buttons = data.buttons || [];
+      el("tvNote").textContent = data.count + " buttons · commands validated on the unit";
+      renderButtons();
+    }catch(e){
+      el("tvNote").textContent = "Could not load the button layout.";
+    }
+  }
+
+  function renderButtons(){
+    const grid = el("tvGrid");
+    if(grid.children.length === state.buttons.length && grid.children.length > 0) return;
+    grid.innerHTML = "";
+    state.buttons.forEach(button => {
+      const node = document.createElement("button");
+      node.style.gridColumn = "span " + (button.span || 1);
+      node.className = button.scope === "system" ? "scope-system" : "";
+      const glyph = document.createElement("span");
+      glyph.className = "g";
+      glyph.textContent = button.glyph;
+      const label = document.createElement("span");
+      label.className = "l";
+      label.textContent = button.label;
+      node.appendChild(glyph);
+      node.appendChild(label);
+      node.addEventListener("click", () => {
+        if(sendCommand(button.command)) toast(button.command);
+      });
+      grid.appendChild(node);
+    });
+  }
+
+  // --- Touchpad -----------------------------------------------------------
+  (function setupPad(){
+    const pad = el("pad");
+    let last = null, startTime = 0, moved = 0, startPos = null, lastTwo = null;
+
+    function norm(dx, dy){
+      const rect = pad.getBoundingClientRect();
+      return { dx: (dx / rect.width) * 2.4, dy: (dy / rect.height) * 2.4 };
+    }
+
+    pad.addEventListener("touchstart", event => {
+      if(event.touches.length === 2){
+        lastTwo = { x: (event.touches[0].clientX + event.touches[1].clientX) / 2,
+                    y: (event.touches[0].clientY + event.touches[1].clientY) / 2 };
+        last = null;
+        return;
+      }
+      const touch = event.touches[0];
+      last = { x: touch.clientX, y: touch.clientY };
+      startPos = { x: touch.clientX, y: touch.clientY };
+      startTime = Date.now();
+      moved = 0;
+    }, {passive:true});
+
+    pad.addEventListener("touchmove", event => {
+      if(event.touches.length === 2 && lastTwo){
+        const mid = { x: (event.touches[0].clientX + event.touches[1].clientX) / 2,
+                      y: (event.touches[0].clientY + event.touches[1].clientY) / 2 };
+        const dy = mid.y - lastTwo.y;
+        if(Math.abs(dy) > 14){
+          send({type:"mouse", action:"scroll", amount: dy > 0 ? -1 : 1});
+          lastTwo = mid;
+        }
+        event.preventDefault();
+        return;
+      }
+      if(!last) return;
+      const touch = event.touches[0];
+      const dx = touch.clientX - last.x;
+      const dy = touch.clientY - last.y;
+      last = { x: touch.clientX, y: touch.clientY };
+      moved += Math.abs(dx) + Math.abs(dy);
+      const n = norm(dx, dy);
+      if(state.dragMode){
+        send({type:"mouse", action:"drag", dx:n.dx, dy:n.dy});
+      } else if(Math.abs(dx) + Math.abs(dy) > 1){
+        send({type:"mouse", action:"move", dx:n.dx, dy:n.dy});
+      }
+      event.preventDefault();
+    }, {passive:false});
+
+    pad.addEventListener("touchend", () => {
+      if(!last){ lastTwo = null; return; }
+      const held = Date.now() - startTime;
+      if(moved < 14 && held > 520){
+        send({type:"mouse", action:"right_click"});
+      } else if(moved < 14){
+        send({type:"mouse", action:"click"});
+      }
+      last = null;
+    }, {passive:true});
+  })();
+
+  // --- Keyboard -----------------------------------------------------------
+  (function setupKeys(){
+    const field = el("typeField");
+    let lastValue = "";
+    field.addEventListener("input", () => {
+      const value = field.value;
+      if(value.length > lastValue.length && value.startsWith(lastValue)){
+        send({type:"keyboard", text: value.slice(lastValue.length)});
+      } else if(lastValue.length > value.length && lastValue.startsWith(value)){
+        const count = Math.min(lastValue.length - value.length, 8);
+        for(let i = 0; i < count; i++) send({type:"keyboard", key:"BACKSPACE"});
+      } else if(value !== lastValue){
+        send({type:"keyboard", text: value});
+      }
+      lastValue = value;
+      if(value.length > 32){ field.value = ""; lastValue = ""; }
+    });
+
+    el("keyGrid").querySelectorAll("button[data-key]").forEach(node => {
+      node.addEventListener("click", () => {
+        send({type:"keyboard", key: node.dataset.key, modifiers: Array.from(state.mods)});
+      });
+    });
+
+    el("mods").querySelectorAll("button[data-mod]").forEach(node => {
+      node.addEventListener("click", () => {
+        const mod = node.dataset.mod;
+        if(state.mods.has(mod)){ state.mods.delete(mod); node.classList.remove("on"); }
+        else { state.mods.add(mod); node.classList.add("on"); }
+      });
+    });
+  })();
+
+  // --- Touchpad buttons ---------------------------------------------------
+  el("btnLeft").addEventListener("click", () => send({type:"mouse", action:"click"}));
+  el("btnRight").addEventListener("click", () => send({type:"mouse", action:"right_click"}));
+  el("btnDouble").addEventListener("click", () => send({type:"mouse", action:"double_click"}));
+  el("btnDrag").addEventListener("click", event => {
+    state.dragMode = !state.dragMode;
+    event.target.textContent = "Drag: " + (state.dragMode ? "on" : "off");
+  });
+
+  // --- Tabs ---------------------------------------------------------------
+  document.querySelectorAll(".tabs button[data-tab]").forEach(tab => {
+    tab.addEventListener("click", () => {
+      document.querySelectorAll(".tabs button").forEach(b => b.classList.remove("active"));
+      tab.classList.add("active");
+      ["pad","keys","tv"].forEach(name => {
+        el("tab-" + name).classList.toggle("hidden", name !== tab.dataset.tab);
+      });
+    });
+  });
+
+  el("pairBtn").addEventListener("click", doPair);
+  el("disconnectBtn").addEventListener("click", () => {
+    localStorage.removeItem("carcore.token");
+    state.token = "";
+    if(state.ws) state.ws.close();
+    showPairing();
+  });
+
+  // --- Boot ---------------------------------------------------------------
+  el("deviceName").value = state.deviceName;
+  fetch("/api/info").then(r => r.json()).then(info => {
+    el("unitLabel").textContent = info.name || "CarCore";
+  }).catch(() => {});
+  if(state.token){ showRemote(); connect(); } else { showPairing(); }
+  setInterval(() => { if(state.ws && state.ws.readyState === WebSocket.OPEN) send({type:"ping", t: Date.now()}); }, 25000);
+  document.addEventListener("visibilitychange", () => {
+    if(document.visibilityState === "visible" && state.token && (!state.ws || state.ws.readyState > 1)){
+      connect();
+    }
+  });
+})();
+</script>
+</body>
+</html>

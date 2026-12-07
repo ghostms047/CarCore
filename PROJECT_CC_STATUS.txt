@@ -1,49 +1,137 @@
 PROJECT: CarCore
-STATUS: INITIALIZED
+STATUS: IN DEVELOPMENT (first implementation pass; builds and unit tests green)
 
 CURRENT PHASE:
-Project foundation / launcher architecture
+Android foundation + launcher shell + theme engine + local server + secure
+pairing + command system + phone remote (web) + settings + diagnostics
 
-COMPLETED:
-- Public GitHub repository created.
-- Default main branch initialized.
-- Project CC continuation protocol established.
-- Product direction defined: Android automotive launcher with local phone control.
-- Two phone remote modes defined: Keyboard & Mouse, and TV Remote.
-- TV Remote is specified as exactly 44 configurable buttons.
-- Local-first architecture specified; core remote control must not require cloud services.
+COMPLETED (verified to compile; device behaviour still unverified, see TESTED):
+- Android project: Gradle 8.7 / AGP 8.5.2 / Kotlin 1.9.24 / Compose BOM 2024.06,
+  compileSdk 34, minSdk 23, wrapper committed.
+- Launcher: MainActivity declared with CATEGORY_HOME + DEFAULT + LAUNCHER,
+  sensorLandscape, immersive, keep-screen-on. "Set as home" shortcut in Settings.
+- UI (Compose, all data driven from the active ThemeSpec): Home (large/compact
+  clock, analog clock, status, shortcuts, media keys, weather placeholder slot,
+  app strip), Apps grid with pin-to-home, Remote, Settings, Diagnostics.
+  Nav rail/tabs, 5 theme wallpapers drawn with Canvas.
+- Theme engine: ThemeSpec + ThemeCatalog with 8 themes (Dark Carbon, Racing,
+  Glass, Classic, Minimal, Retro, Space, Persian) + Custom (accent picker),
+  ThemeManager StateFlow, reduce-animations, widget order reordering.
+- Storage: SharedPreferences (prefs), paired devices persisted as JSON with
+  token hashes only.
+- Commands: CommandId enum (44 TV commands), PermissionScope
+  (media/navigation/apps/themes/remote/system), CommandRegistry authorization,
+  CommandOutcome (ok/denied/unsupported/failed).
+- TV remote: TvRemoteLayout.BUTTONS = exactly 44 buttons (asserted at init and in
+  tests); served to the phone via /api/remote-buttons so UI cannot drift.
+- Local server: hand-written HTTP/1.1 + RFC 6455 WebSocket (no server library),
+  0.0.0.0 bind, default port 8787, configurable, foreground service
+  (CarCoreServerService), per-connection token-bucket rate limit, 90 s idle
+  timeout, status StateFlow for UI/diagnostics.
+- Pairing/security: 6-digit single-use code, 5 min TTL, 5-fail/1-min lockout,
+  256-bit tokens stored as SHA-256 only, device revocation closes live socket
+  (4001/4003), re-pairing resets elevated scopes, all commands validated against
+  the registry, status broadcasts only to authenticated sockets.
+- Phone web remote (assets/remote/index.html, no external assets/JS): pairing,
+  auto reconnect with backoff, ping keep-alive, touchpad (move/click/right/
+  double/drag/scroll), keyboard (text + 12 keys + Shift/Ctrl/Alt), 44-button TV
+  remote, permission-aware error toasts.
+- Android input: CarCoreAccessibilityService (gestures + global actions, API 24+
+  gesture guard), CarCoreImeService (declared as an input method with
+  res/xml/method.xml; commitText + KeyEvent injection), AudioManager volume and
+  media keys, intents for navigation/phone/voice/settings.
+- Diagnostics: server state, port, IP, clients, pairing, last command/result/
+  error, service states, build info, in-memory event log.
+- Docs: README.md, docs/PROTOCOL.md (wire protocol v1 reference).
+- CI: .github/workflows/android.yml (JDK 17, SDK 34, unit tests, debug APK +
+  test report artifacts). Not yet executed on GitHub.
 
-CURRENTLY WORKING ON:
-- Android project foundation
-- Launcher shell
-- Theme engine
-- Local server and secure pairing
+TESTED (real runs in this environment, JDK 17 + SDK 34 installed locally):
+- ./gradlew :app:testDebugUnitTest -> BUILD SUCCESSFUL, 48 tests, 0 failures.
+  Covers: 44-button layout + unique ids + registry lookups, permission defaults
+  and denials, protocol parse/serialise (incl. malformed input), pairing success/
+  wrong code/TTL/single-use/lockout/revocation/hash-only storage/permission
+  reset on re-pair, WebSocket framing (masking, 16/64-bit lengths, ping, oversized
+  and unmasked rejection), token bucket, and an end-to-end server test with real
+  sockets: HTTP /api/info, /api/remote-buttons (44), /api/pair, unknown endpoint
+  404, WebSocket hello -> ready -> command -> result, system command denied then
+  allowed after grant, unknown command denied, unauthenticated command refused,
+  revoked session closed with 4001, keyboard event delivery, ping/pong.
+- ./gradlew :app:assembleDebug -> BUILD SUCCESSFUL,
+  app/build/outputs/apk/debug/app-debug.apk (8.6 MB).
+- ./gradlew :app:assembleRelease -> BUILD SUCCESSFUL (R8 minified),
+  app/build/outputs/apk/release/app-release-unsigned.apk (1.3 MB, UNSIGNED).
+- APK inspected with aapt2: package com.carcore 0.1.0, MainActivity launchable,
+  android.intent.category.HOME present, CarCoreImeService declared with
+  BIND_INPUT_METHOD + android.view.im, assets/remote/index.html packaged.
+- Remote page inline JS checked with `node --check` (syntax only).
 
-TESTED:
-- Repository creation and initialization verified.
+NOT TESTED / NOT VERIFIED (do not claim these work):
+- No Android device or emulator was available: the app was never launched, the
+  Compose UI was never rendered, and the remote page was never opened in a
+  browser. Accessibility gestures, global actions, IME typing and media keys are
+  implemented but have never been exercised on hardware.
+- Pairing/reconnect from a real phone over Wi-Fi was not exercised (only the
+  loopback JVM integration test).
+- Lint was not run. No instrumentation tests exist yet.
+- Release APK is unsigned (no keystore configured) and was not installed.
 
-FAILED:
-- None.
+LIMITATIONS / DESIGN NOTES (intentional, documented):
+- Mouse mode uses accessibility gestures and a normalised virtual cursor
+  (RemoteInputBridge), because continuous pointer injection needs privileged
+  INJECT_EVENTS. There is no system-wide cursor sprite; clicks/scroll/drag are
+  applied at the tracked position.
+- POWER requires device-owner (lockNow); otherwise "unsupported" is returned.
+  SOURCE returns "unsupported" (input switching needs system privileges). GUIDE
+  returns "unsupported" (no guide app configured). CH_UP/CH_DOWN/CH_LAST map to
+  media next/previous/stop+play. INFO opens diagnostics, OPTIONS opens CarCore
+  settings, SETTINGS opens Android settings.
+- D-pad, numeric keys and MENU are delivered through the CarCore input method, so
+  they need it selected on the unit; without it the command reports
+  "unsupported" with a clear message (never a fake success).
+- Weather is a layout slot only; no provider/API is integrated (offline-first).
+- The "themes" permission scope exists and is granted, but no protocol message
+  changes the theme yet (reserved).
+- Server pairing lockout is global (not per-IP); acceptable on a trusted LAN.
 
-KNOWN BUGS:
-- No application implementation exists yet.
+ARCHITECTURE:
+- com.carcore.core.CarCoreRuntime: single wiring point (prefs, theme, pairing,
+  AndroidRemoteControl, CarCoreServer, AppRepository); started by CarCoreApp.
+- Server depends only on interfaces (RemoteControl, DeviceStore, providers), so
+  it is fully JVM-testable; Android specifics live behind AndroidRemoteControl,
+  RemoteInputBridge, CarCoreAccessibilityService and CarCoreImeService.
+- Protocol: HTTP for info/pair/status/buttons, one WebSocket per phone for
+  commands/input; documented in docs/PROTOCOL.md (v1, do not invent a second
+  protocol).
+- UI reads colours/shapes from LocalCarCoreTheme (ThemeSpec); adding a theme is
+  one ThemeCatalog entry.
 
 IMPORTANT DECISIONS:
-- Repository: ghostms047/CarCore
-- Visibility: Public
-- Default branch: main
-- Project CC status must be updated by every agent before ending a work session.
+- No third-party server library (keeps APK small, works offline, testable).
+- SharedPreferences over DataStore (tiny values, fastest cold start).
+- Exactly 44 TV buttons, defined once in TvRemoteLayout and served over HTTP.
+- Phone client is a web page served from the APK (no second APK required).
 
-NEXT AGENT:
-1. Read this file.
-2. Inspect the repository.
-3. Establish the Android project/build.
-4. Implement incrementally; do not fake functionality.
-5. Update this file with real test results.
+NEXT AGENT (priority order):
+1. Install app-debug.apk on a real head unit / emulator; verify the launcher
+   renders, set it as default home, and confirm the clock/status/apps populate.
+2. Enable accessibility + CarCore Keyboard on the device and test touchpad,
+   keyboard, D-pad, numeric and media commands end to end (fix what fails).
+3. Pair a real phone over Wi-Fi: verify page load, pairing, reconnect, revoke,
+   and that exactly 44 buttons render.
+4. Add instrumentation tests (Compose UI smoke, service binding) and optionally an
+   emulator CI job (reactivecircus/android-emulator-runner).
+5. Configure release signing (keystore via CI secrets) and publish a testable
+   signed APK; keep the existing workflow and extend it.
+6. Then: theme-change protocol message (use the reserved "themes" scope),
+   configurable button remapping (CommandId -> handler map), weather provider,
+   performance profiling on weak hardware, lint cleanup (unused imports exist).
 
 BUILD STATUS:
-- Android APK: Not built yet
-- CI: Not configured yet
+- Debug APK: OK — app/build/outputs/apk/debug/app-debug.apk (verified here)
+- Release APK: OK but UNSIGNED — app-release-unsigned.apk
+- Unit tests: 48/48 passing
+- CI: workflow added, not yet run on GitHub
 
 LAST UPDATED:
 2026-12-07

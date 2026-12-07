@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">CarCore</string>
+    <string name="accessibility_service_label">CarCore Remote Input</string>
+    <string name="accessibility_service_description">Allows a paired phone to send mouse, keyboard and navigation input to this head unit. Input is only accepted from devices paired on this unit.</string>
+    <string name="ime_label">CarCore Keyboard</string>
+</resources>
