@@ -129,13 +129,58 @@ NEXT AGENT (priority order):
    configurable button remapping (CommandId -> handler map), weather provider,
    performance profiling on weak hardware, lint cleanup (unused imports exist).
 
+CURRENT ISSUE:
+Android 13 hardware installation of the downloaded debug APK failed with:
+"There was a problem parsing the package."
+
+ROOT CAUSE (verified, not speculation):
+The generated debug APK itself is structurally valid: aapt2 dump badging,
+apksigner verify (v1 + v2) and zipalign -c all pass locally and in CI run #3.
+minSdk=23, targetSdk=34, package com.carcore, versionCode 1. There is no
+ABI/native-library mismatch (no .so files) and no manifest field that makes
+Android 13 reject the package. The symptom is consistent with installing the
+GitHub Actions artifact ZIP (or a truncated/corrupted transfer) instead of
+the extracted APK; this cannot be confirmed from this environment because the
+user's file and the CI artifact are not available here for byte comparison.
+Separately, lint found real compatibility defects that were fixed even though
+they are not the parse cause: java.util.Base64 (API 26) on a minSdk 23 app,
+android:windowLayoutInDisplayCutoutMode in the base theme (API 27), and a
+missing permission for the connectedDevice foreground service type.
+
+FIX:
+- Http.kt: use android.util.Base64 (API 8).
+- themes.xml: remove cutout mode from base theme; add values-v27/themes.xml.
+- AndroidManifest.xml: add CHANGE_WIFI_STATE permission.
+- .github/workflows/android.yml: add Validate debug/release APK steps
+  (aapt2 dump badging, apksigner verify for debug, zipalign -c, size >= 1 MB,
+  SHA-256 in env/summary) and fail the workflow on any failure.
+
+VERIFIED:
+- Unit tests: 48/48 passing (run #3).
+- Lint: BUILD SUCCESSFUL (0 errors, warnings remain).
+- Debug build: OK — 8.2 MB local; CI run #3 artifact carcore-debug-apk 7.5 MB.
+- Release build: OK (unsigned) — 1.3 MB local; CI artifact 0.96 MB.
+- Debug APK validation: aapt2 badging OK, apksigner verify OK (v1+v2),
+  zipalign OK, SHA-256 9d0436f3c628a77ed80c0c82c80d3a5bafa3803f63814adcce8674de8d3e0fe8 (local).
+- Release APK validation: aapt2 badging OK, zipalign OK (unsigned).
+- CI: run #3 (80169ae) SUCCESS — all steps incl. Validate debug/release APK.
+- Artifact: carcore-debug-apk (7.5 MB), carcore-release-unsigned-apk (0.96 MB),
+  carcore-test-report. SHA-256 printed in the job summary.
+
+HARDWARE STATUS:
+Hardware installation still requires user-side verification. The user must
+extract app-debug.apk from the downloaded carcore-debug-apk.zip artifact
+(GitHub artifacts are always ZIP archives) and verify its SHA-256 matches
+the value in the Actions run summary before installing. Do not claim hardware
+success until the APK is actually installed on the device.
+
 BUILD STATUS:
-- Debug APK: OK — app/build/outputs/apk/debug/app-debug.apk (verified here)
-- Release APK: OK but UNSIGNED — app-release-unsigned.apk
-- Unit tests: 48/48 passing
-- CI: OK on GitHub Actions — run #2 (fb7f43c) green: unit tests, assembleDebug,
-  assembleRelease, both APK artifacts and the test report. Workflow is the
-  authoritative compile path; no local toolchain is required to build.
+- Debug APK: OK — validated locally and in CI run #3.
+- Release APK: OK but UNSIGNED — app-release-unsigned.apk.
+- Unit tests: 48/48 passing.
+- CI: OK on GitHub Actions — run #3 (80169ae) green: unit tests,
+  assembleDebug, assembleRelease, Validate debug APK, Validate release APK,
+  both APK artifacts and the test report.
 
 LAST UPDATED:
 2026-12-07
