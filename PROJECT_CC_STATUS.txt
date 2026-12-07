@@ -1,0 +1,49 @@
+PROJECT: CarCore
+STATUS: INITIALIZED
+
+CURRENT PHASE:
+Project foundation / launcher architecture
+
+COMPLETED:
+- Public GitHub repository created.
+- Default main branch initialized.
+- Project CC continuation protocol established.
+- Product direction defined: Android automotive launcher with local phone control.
+- Two phone remote modes defined: Keyboard & Mouse, and TV Remote.
+- TV Remote is specified as exactly 44 configurable buttons.
+- Local-first architecture specified; core remote control must not require cloud services.
+
+CURRENTLY WORKING ON:
+- Android project foundation
+- Launcher shell
+- Theme engine
+- Local server and secure pairing
+
+TESTED:
+- Repository creation and initialization verified.
+
+FAILED:
+- None.
+
+KNOWN BUGS:
+- No application implementation exists yet.
+
+IMPORTANT DECISIONS:
+- Repository: ghostms047/CarCore
+- Visibility: Public
+- Default branch: main
+- Project CC status must be updated by every agent before ending a work session.
+
+NEXT AGENT:
+1. Read this file.
+2. Inspect the repository.
+3. Establish the Android project/build.
+4. Implement incrementally; do not fake functionality.
+5. Update this file with real test results.
+
+BUILD STATUS:
+- Android APK: Not built yet
+- CI: Not configured yet
+
+LAST UPDATED:
+2026-12-07
