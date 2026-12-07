@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   build:
-    name: Build APKs
+    name: Build and validate APKs
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -42,19 +42,48 @@ jobs:
       - name: Build debug and release APKs
         run: ./gradlew :app:assembleDebug :app:assembleRelease --no-daemon --console=plain --stacktrace
 
+      - name: Validate debug APK
+        run: |
+          set -euo pipefail
+          export JAVA_HOME="${JAVA_HOME:-$(dirname "$(dirname "$(readlink -f "$(command -v java)")")")}"
+          BUILD_TOOLS="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)"
+          export PATH="$BUILD_TOOLS:$PATH"
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          SIZE="$(stat -c%s "$APK")"
+          echo "debug APK size: $SIZE bytes"
+          test "$SIZE" -ge 1000000
+          aapt2 dump badging "$APK" >/dev/null
+          apksigner verify --verbose "$APK"
+          zipalign -c -v 4 "$APK"
+          echo "DEBUG_SHA256=$(sha256sum "$APK" | cut -d' ' -f1)" >> "$GITHUB_ENV"
+          echo "DEBUG_SIZE=$SIZE" >> "$GITHUB_ENV"
+
+      - name: Validate release APK
+        run: |
+          set -euo pipefail
+          export JAVA_HOME="${JAVA_HOME:-$(dirname "$(dirname "$(readlink -f "$(command -v java)")")")}"
+          BUILD_TOOLS="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)"
+          export PATH="$BUILD_TOOLS:$PATH"
+          APK="app/build/outputs/apk/release/app-release-unsigned.apk"
+          test -s "$APK"
+          SIZE="$(stat -c%s "$APK")"
+          echo "release APK size: $SIZE bytes"
+          test "$SIZE" -ge 100000
+          aapt2 dump badging "$APK" >/dev/null
+          # Release builds are intentionally unsigned here; only check structure/alignment.
+          zipalign -c -v 4 "$APK"
+          echo "RELEASE_SHA256=$(sha256sum "$APK" | cut -d' ' -f1)" >> "$GITHUB_ENV"
+          echo "RELEASE_SIZE=$SIZE" >> "$GITHUB_ENV"
+
       - name: Build summary
         if: always()
         run: |
           {
             echo "## CarCore build ${GITHUB_SHA::7}"
             echo
-            for apk in app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/release/app-release-unsigned.apk; do
-              if [ -f "$apk" ]; then
-                echo "- \`$(basename "$apk")\` — $(du -h "$apk" | cut -f1) — sha256 \`$(sha256sum "$apk" | cut -d' ' -f1)\`"
-              else
-                echo "- \`$(basename "$apk")\` — not produced"
-              fi
-            done
+            echo "- debug APK: ${DEBUG_SIZE:-?} bytes — \`${DEBUG_SHA256:-not produced}\`"
+            echo "- release APK: ${RELEASE_SIZE:-?} bytes — \`${RELEASE_SHA256:-not produced}\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload debug APK

@@ -1,5 +1,6 @@
 package com.carcore.remote.server
 
+import android.util.Base64
 import android.util.Log
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
@@ -137,9 +138,10 @@ internal object Http {
     fun log(message: String) = Log.d("CarCoreServer", message)
 
     fun webSocketHandshake(key: String): String {
-        val accept = java.util.Base64.getEncoder().encodeToString(
+        val accept = Base64.encodeToString(
             java.security.MessageDigest.getInstance("SHA-1")
                 .digest((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").toByteArray(Charsets.ISO_8859_1)),
+            Base64.NO_WRAP,
         )
         return buildString {
             append("HTTP/1.1 101 Switching Protocols\r\n")
