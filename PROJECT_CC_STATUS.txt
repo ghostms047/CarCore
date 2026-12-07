@@ -43,8 +43,9 @@ COMPLETED (verified to compile; device behaviour still unverified, see TESTED):
 - Diagnostics: server state, port, IP, clients, pairing, last command/result/
   error, service states, build info, in-memory event log.
 - Docs: README.md, docs/PROTOCOL.md (wire protocol v1 reference).
-- CI: .github/workflows/android.yml (JDK 17, SDK 34, unit tests, debug APK +
-  test report artifacts). Not yet executed on GitHub.
+- CI: .github/workflows/android.yml (JDK 17, SDK 34, unit tests, debug AND
+  release APK artifacts, build summary with sizes/sha256). Verified on GitHub
+  Actions: run #1 on 18f3bab succeeded (unit tests, debug APK 7.9 MB).
 
 TESTED (real runs in this environment, JDK 17 + SDK 34 installed locally):
 - ./gradlew :app:testDebugUnitTest -> BUILD SUCCESSFUL, 48 tests, 0 failures.
@@ -131,7 +132,8 @@ BUILD STATUS:
 - Debug APK: OK — app/build/outputs/apk/debug/app-debug.apk (verified here)
 - Release APK: OK but UNSIGNED — app-release-unsigned.apk
 - Unit tests: 48/48 passing
-- CI: workflow added, not yet run on GitHub
+- CI: OK on GitHub Actions — run #1 (18f3bab) succeeded; workflow extended to
+  also build/upload the release APK and trigger on workflow_dispatch.
 
 LAST UPDATED:
 2026-12-07
