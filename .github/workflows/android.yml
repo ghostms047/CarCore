@@ -11,10 +11,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: carcore-android-build-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -43,43 +39,15 @@ jobs:
         run: |
           set -euo pipefail
 
-          candidates=(
-            "${ANDROID_SDK_ROOT:-}/cmdline-tools/latest/bin/sdkmanager"
-            "${ANDROID_HOME:-}/cmdline-tools/latest/bin/sdkmanager"
-            "/usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager"
-            "/usr/local/lib/android/sdk/cmdline-tools/*/bin/sdkmanager"
-            "/opt/android-sdk/cmdline-tools/*/bin/sdkmanager"
-          )
-
-          sdkmanager_path=""
-          for candidate in "${candidates[@]}"; do
-            if [[ "$candidate" == *"*"* ]]; then
-              for match in $candidate; do
-                if [[ -x "$match" ]]; then
-                  sdkmanager_path="$match"
-                  break 2
-                fi
-              done
-            elif [[ -x "$candidate" ]]; then
-              sdkmanager_path="$candidate"
-              break
-            fi
-          done
-
-          if [[ -z "$sdkmanager_path" ]]; then
-            sdkmanager_path="$(find /usr/local/lib/android /opt/android-sdk -type f -name sdkmanager -perm -111 2>/dev/null | head -n 1 || true)"
-          fi
+          sdkmanager_path="$(find /usr/local/lib/android /opt/android-sdk -type f -name sdkmanager -perm -111 2>/dev/null | head -n 1 || true)"
 
           if [[ -z "$sdkmanager_path" ]]; then
             echo "ERROR: sdkmanager was not found on the GitHub runner."
-            echo "ANDROID_HOME=${ANDROID_HOME:-<unset>}"
-            echo "ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-<unset>}"
-            ls -la /usr/local/lib/android 2>/dev/null || true
             exit 1
           fi
 
           sdk_bin="$(dirname "$sdkmanager_path")"
-          sdk_root="$(cd "$sdk_bin/../.." && pwd)"
+          sdk_root="$(cd "$sdk_bin/../../.." && pwd)"
 
           echo "Found sdkmanager: $sdkmanager_path"
           echo "Android SDK root: $sdk_root"
@@ -91,23 +59,27 @@ jobs:
 
           "$sdkmanager_path" --version
 
-      - name: Accept Android SDK licenses
+      - name: Install required Android SDK packages
         run: |
           yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager             "platform-tools"             "platforms;android-35"             "build-tools;35.0.0"             "build-tools;34.0.0"
 
-      - name: Install Android SDK 35
+      - name: Accept Android SDK licenses
         run: |
-          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          set -e
+          yes | sdkmanager --licenses >/dev/null
+          test -d "$ANDROID_HOME/licenses"
+
+      - name: Verify Android SDK
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          ls -la "$ANDROID_HOME"
+          sdkmanager --list_installed | grep -E 'platforms;android-35|build-tools;35.0.0|build-tools;34.0.0|platform-tools'
 
       - name: Run tests and build APKs
         working-directory: .build/CarCore
         run: |
-          ./gradlew --no-daemon \
-            :core:test \
-            :app:testDebugUnitTest \
-            :app:lintDebug \
-            :app:assembleDebug \
-            :app:assembleRelease
+          ./gradlew --no-daemon --stacktrace             :core:test             :app:testDebugUnitTest             :app:lintDebug             :app:assembleDebug             :app:assembleRelease
 
       - name: Validate debug APK
         working-directory: .build/CarCore
