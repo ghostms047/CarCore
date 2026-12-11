@@ -27,6 +27,7 @@ jobs:
           unzip -q CarCore-source-v3.zip -d CarCore-src
           test -f CarCore-src/CarCore/gradlew
           test -f CarCore-src/CarCore/.github/workflows/build.yml
+          chmod +x CarCore-src/CarCore/gradlew
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
