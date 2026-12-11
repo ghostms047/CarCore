@@ -1,0 +1,66 @@
+name: Build CarCore from ZIP
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: carcore-build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Test, build and validate APKs
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract source ZIP
+        run: |
+          set -e
+          rm -rf CarCore-src
+          mkdir CarCore-src
+          unzip -q CarCore-source-v3.zip -d CarCore-src
+          test -f CarCore-src/CarCore/gradlew
+          test -f CarCore-src/CarCore/.github/workflows/build.yml
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - name: Install SDK packages
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+          echo "$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_PATH"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Unit and integration tests
+        working-directory: CarCore-src/CarCore
+        run: ./gradlew --no-daemon :core:test
+      - name: Build debug and release APKs
+        working-directory: CarCore-src/CarCore
+        run: ./gradlew --no-daemon :app:assembleDebug :app:assembleRelease
+      - name: Collect and validate APKs
+        working-directory: CarCore-src/CarCore
+        run: |
+          set -e
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk dist/CarCore-debug.apk
+          if [ -f app/build/outputs/apk/release/app-release.apk ]; then
+            cp app/build/outputs/apk/release/app-release.apk dist/CarCore-release.apk
+          else
+            cp app/build/outputs/apk/release/app-release-unsigned.apk dist/CarCore-release-UNSIGNED.apk
+          fi
+          chmod +x tools/validate-apk.sh
+          for f in dist/*.apk; do tools/validate-apk.sh "$f" || exit 1; done
+          (cd dist && sha256sum *.apk > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CarCore-apks
+          path: CarCore-src/CarCore/dist/
+          if-no-files-found: warn
